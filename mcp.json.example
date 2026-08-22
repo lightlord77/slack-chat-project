@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "slack": {
+      "command": "node",
+      "args": ["/absolute/path/to/this/repo/mcp-slack-server/dist/index.js"],
+      "env": {
+        "SLACK_BOT_TOKEN": "${SLACK_BOT_TOKEN}",
+        "SLACK_TEAM_ID": "your-slack-team-id-here",
+        "SLACK_CHANNEL_IDS": "your-channel-id-here"
+      }
+    }
+  }
+}

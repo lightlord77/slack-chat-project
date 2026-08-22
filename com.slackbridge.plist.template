@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+ "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>__PLIST_LABEL__</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__CLONE_DIR__/run.sh</string>
+  </array>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>StandardOutPath</key>
+  <string>__CLONE_DIR__/bridge.out.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>__CLONE_DIR__/bridge.err.log</string>
+
+  <key>WorkingDirectory</key>
+  <string>__CLONE_DIR__</string>
+</dict>
+</plist>

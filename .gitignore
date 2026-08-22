@@ -1,0 +1,8 @@
+node_modules/
+.env
+*.plist
+!com.slackbridge.plist.template
+bridge.out.log
+bridge.err.log
+failed-messages.jsonl
+mcp-slack-server/dist/
