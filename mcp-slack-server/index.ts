@@ -14,6 +14,10 @@ import {
   Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import { parseAllowlist, isChannelAllowed } from "./channel-guard";
+// Shared plain-JS module (../../project-store.js), required via
+// relative path from compiled dist/index.js — see README.md.
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const projectStore = require("../../project-store.js");
 
 // Type definitions for tool arguments
 interface ListChannelsArgs {
@@ -55,6 +59,10 @@ interface GetUsersArgs {
 
 interface GetUserProfileArgs {
   user_id: string;
+}
+
+interface EnsureProjectChannelArgs {
+  project_dir: string;
 }
 
 // Tool definitions
@@ -217,6 +225,22 @@ const getUserProfileTool: Tool = {
   },
 };
 
+const ensureProjectChannelTool: Tool = {
+  name: "slack_ensure_project_channel",
+  description:
+    "Idempotently ensure a dedicated Slack channel exists for a project directory (creates it on first call, reuses it after) and return its channel_id/name/intercom_target_session.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      project_dir: {
+        type: "string",
+        description: "Absolute path to the project directory",
+      },
+    },
+    required: ["project_dir"],
+  },
+};
+
 class SlackClient {
   private botHeaders: { Authorization: string; "Content-Type": string };
   private allowlist: Set<string>;
@@ -227,6 +251,51 @@ class SlackClient {
       "Content-Type": "application/json",
     };
     this.allowlist = allowlist;
+  }
+
+  // Internal helpers backing slack_ensure_project_channel. These call
+  // the Slack Web API directly (not postMessage()/postReply()) — the
+  // welcome-message post here is server-initiated at channel-creation
+  // time, not an agent-invoked slack_post_message call, so it isn't
+  // subject to (and doesn't need) the allowlist guard.
+  async getChannelInfo(channel_id: string): Promise<any> {
+    const params = new URLSearchParams({ channel: channel_id });
+    const response = await fetch(
+      `https://slack.com/api/conversations.info?${params}`,
+      { headers: this.botHeaders },
+    );
+    return response.json();
+  }
+
+  async createChannel(name: string): Promise<any> {
+    const response = await fetch("https://slack.com/api/conversations.create", {
+      method: "POST",
+      headers: this.botHeaders,
+      body: JSON.stringify({ name, is_private: false }),
+    });
+    return response.json();
+  }
+
+  async inviteToChannel(channel_id: string, user_id: string): Promise<any> {
+    const response = await fetch("https://slack.com/api/conversations.invite", {
+      method: "POST",
+      headers: this.botHeaders,
+      body: JSON.stringify({ channel: channel_id, users: user_id }),
+    });
+    return response.json();
+  }
+
+  async postMessageRaw(channel_id: string, text: string): Promise<any> {
+    const response = await fetch("https://slack.com/api/chat.postMessage", {
+      method: "POST",
+      headers: this.botHeaders,
+      body: JSON.stringify({ channel: channel_id, text }),
+    });
+    return response.json();
+  }
+
+  getAllowlist(): Set<string> {
+    return this.allowlist;
   }
 
   async getChannels(limit: number = 100, cursor?: string): Promise<any> {
@@ -410,9 +479,24 @@ async function main() {
   }
 
   const allowlist = parseAllowlist(process.env.SLACK_CHANNEL_IDS);
+  // Seed from the persistent project-channels map too — every
+  // channel_id ever created via slack_ensure_project_channel, not
+  // just the static SLACK_CHANNEL_IDS value. Empty map at startup =
+  // no additions here = still fail-closed (unchanged).
+  const persistedMap = projectStore.readMap();
+  for (const entry of Object.values(persistedMap) as any[]) {
+    if (entry && entry.channel_id) allowlist.add(entry.channel_id);
+  }
   if (allowlist.size === 0) {
     console.error(
-      "WARNING: SLACK_CHANNEL_IDS is empty — fail-closed, all posts will be rejected with channel_not_allowed.",
+      "WARNING: SLACK_CHANNEL_IDS is empty and no project channels are persisted yet — fail-closed, all posts will be rejected with channel_not_allowed.",
+    );
+  }
+
+  const ownerUserId = process.env.OWNER_SLACK_USER_ID;
+  if (!ownerUserId) {
+    console.error(
+      "WARNING: OWNER_SLACK_USER_ID not set — newly created project channels will not auto-invite an owner.",
     );
   }
 
@@ -559,6 +643,25 @@ async function main() {
             };
           }
 
+          case "slack_ensure_project_channel": {
+            const args = request.params
+              .arguments as unknown as EnsureProjectChannelArgs;
+            if (!args.project_dir) {
+              throw new Error("Missing required argument: project_dir");
+            }
+            const result = await projectStore.ensureProjectChannel(args.project_dir, {
+              fetchChannelInfo: (channelId: string) => slackClient.getChannelInfo(channelId),
+              createChannel: (name: string) => slackClient.createChannel(name),
+              inviteUser: (channelId: string, userId: string) => slackClient.inviteToChannel(channelId, userId),
+              postWelcome: (channelId: string, text: string) => slackClient.postMessageRaw(channelId, text),
+              allowlist: slackClient.getAllowlist(),
+              ownerUserId,
+            });
+            return {
+              content: [{ type: "text", text: JSON.stringify(result) }],
+            };
+          }
+
           default:
             throw new Error(`Unknown tool: ${request.params.name}`);
         }
@@ -590,6 +693,7 @@ async function main() {
         getThreadRepliesTool,
         getUsersTool,
         getUserProfileTool,
+        ensureProjectChannelTool,
       ],
     };
   });

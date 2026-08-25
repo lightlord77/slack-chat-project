@@ -32,7 +32,7 @@ chmod +x "$DIR/run.sh"
 cat <<EOF
 
 Next steps:
-  1. cp .env.example .env   (then fill in the 5 required values)
+  1. cp .env.example .env   (then fill in the required values)
   2. cp $OUTPUT ~/Library/LaunchAgents/
   3. launchctl load ~/Library/LaunchAgents/${LABEL}.plist
   4. Logs: $DIR/bridge.out.log / $DIR/bridge.err.log

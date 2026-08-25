@@ -5,6 +5,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { mentionsTarget, threadRootIsTarget, plainTextMention } = require('./flags');
+const { readMap, findEntryByChannelId } = require('./project-store');
 
 const FAILED_QUEUE_PATH = path.join(__dirname, 'failed-messages.jsonl');
 const MAX_RETRIES = 3;
@@ -15,16 +16,12 @@ const ATOMIC_TIMEOUT_MS = 30000; // spawn() normally completes in a few
 
 const SLACK_BOT_TOKEN = process.env.SLACK_BOT_TOKEN;
 const SLACK_APP_TOKEN = process.env.SLACK_APP_TOKEN;
-const SLACK_CHANNEL_ID = process.env.SLACK_CHANNEL_ID;
 const BOT_MENTION_NAME = process.env.BOT_MENTION_NAME;
-const INTERCOM_TARGET_SESSION = process.env.INTERCOM_TARGET_SESSION;
 
 const REQUIRED_ENV = {
   SLACK_BOT_TOKEN,
   SLACK_APP_TOKEN,
-  SLACK_CHANNEL_ID,
   BOT_MENTION_NAME,
-  INTERCOM_TARGET_SESSION,
 };
 
 const missing = Object.entries(REQUIRED_ENV)
@@ -77,8 +74,15 @@ async function getThreadRootIsTarget(client, channel, threadTs) {
 }
 
 app.message(async ({ message, client, say }) => {
-  // Only handle plain user messages in the target channel.
-  if (message.channel !== SLACK_CHANNEL_ID) return;
+  // Dynamic per-project routing: re-read the persisted map on every
+  // message — this is a separate long-running process from the MCP
+  // fork that writes new entries via slack_ensure_project_channel,
+  // and a new project channel can be created at any time while the
+  // bridge is already running. No channel_id entry -> not a tracked
+  // project channel -> ignore. Never fall back to a static default;
+  // a dropped message is safer than misrouting to a stale target.
+  const routeEntry = findEntryByChannelId(readMap(), message.channel);
+  if (!routeEntry || !routeEntry.intercom_target_session) return;
   if (message.subtype) return; // skip joins, edits, bot_message, etc.
   if (!message.user) return; // no user = not a human message
   if (message.bot_id) return; // ignore bot's own / other bots' messages
@@ -105,7 +109,7 @@ app.message(async ({ message, client, say }) => {
     `${message.channel}/${message.user}/${text}/${permalink}` +
     `/mentions_target=${mentionsFlag}/thread_reply_to_target=${threadFlag}` +
     `/plain_text_mention=${plainTextFlag}`;
-  const cmd = `intercom send to ${INTERCOM_TARGET_SESSION}: ${payload}`;
+  const cmd = `intercom send to ${routeEntry.intercom_target_session}: ${payload}`;
 
   sendToAtomic(cmd, payload, 0);
 });
@@ -199,5 +203,5 @@ app.error((error) => {
   }
 
   await app.start();
-  console.log(`[slack-bridge] running (Socket Mode). Watching channel ${SLACK_CHANNEL_ID}.`);
+  console.log('[slack-bridge] running (Socket Mode). Routing per project-channels.json (dynamic).');
 })();

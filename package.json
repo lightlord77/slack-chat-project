@@ -6,7 +6,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node --test flags.test.js && node --test mcp-slack-server/channel-guard.test.js"
+    "test": "node --test flags.test.js project-store.test.js && node --test mcp-slack-server/channel-guard.test.js"
   },
   "dependencies": {
     "@slack/bolt": "^3.19.0"

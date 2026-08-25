@@ -6,7 +6,8 @@
       "env": {
         "SLACK_BOT_TOKEN": "${SLACK_BOT_TOKEN}",
         "SLACK_TEAM_ID": "your-slack-team-id-here",
-        "SLACK_CHANNEL_IDS": "your-channel-id-here"
+        "SLACK_CHANNEL_IDS": "your-channel-id-here",
+        "OWNER_SLACK_USER_ID": "your-slack-member-id-here"
       }
     }
   }

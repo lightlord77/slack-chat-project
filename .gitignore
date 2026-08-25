@@ -6,3 +6,5 @@ bridge.out.log
 bridge.err.log
 failed-messages.jsonl
 mcp-slack-server/dist/
+project-channels.json
+.project-channels.json.*.tmp
